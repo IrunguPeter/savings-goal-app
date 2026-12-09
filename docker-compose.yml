@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: goalflow
+      POSTGRES_USER: goalflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-goalflow_change_me}
+    volumes:
+      - goalflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goalflow -d goalflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://goalflow:${POSTGRES_PASSWORD:-goalflow_change_me}@db:5432/goalflow
+    ports:
+      - "3000:3000"
+
+volumes:
+  goalflow_pgdata:

@@ -30,7 +30,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useToastHelpers } from "./ui/Toast";
 import { useTheme } from "../hooks/useTheme";
@@ -216,6 +216,26 @@ function daysUntil(date: string) {
   return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 86400000));
 }
 
+function readFallbackGoals() {
+  try {
+    const stored = localStorage.getItem("goalflow-goals");
+    if (!stored) return defaultGoals;
+    const parsed = JSON.parse(stored) as Goal[];
+    return parsed.map(goal => ({ ...goal, currency: (goal.currency as string) === "KES" ? "KSH" : goal.currency } as Goal));
+  } catch {
+    return defaultGoals;
+  }
+}
+
+async function saveGoalToDatabase(goal: Goal) {
+  const response = await fetch(`/api/goals/${encodeURIComponent(goal.id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(goal),
+  });
+  if (!response.ok) throw new Error("Database unavailable");
+}
+
 function CircularProgress({ value, color, size = 104 }: { value: number; color: GoalColor; size?: number }) {
   const reduceMotion = useReducedMotion();
   const radius = 46;
@@ -339,17 +359,11 @@ export function Dashboard() {
     (message: string, options?: { description?: string }) => info(message, options?.description),
     {
       success: (message: string, options?: { description?: string }) => success(message, options?.description),
-      error: (message: string) => error(message),
+      error: (message: string, options?: { description?: string }) => error(message, options?.description),
     },
   );
-  const [goals, setGoals] = useState<Goal[]>(() => {
-    try {
-      const stored = localStorage.getItem("goalflow-goals");
-      if (!stored) return defaultGoals;
-      const parsed = JSON.parse(stored) as Goal[];
-      return parsed.map(goal => ({ ...goal, currency: (goal.currency as string) === "KES" ? "KSH" : goal.currency } as Goal));
-    } catch { return defaultGoals; }
-  });
+  const [goals, setGoals] = useState<Goal[]>(defaultGoals);
+  const [databaseReady, setDatabaseReady] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedId, setSelectedId] = useState("home-deposit");
   const [filter, setFilter] = useState<"all" | "in-progress" | "completed">("all");
@@ -357,14 +371,56 @@ export function Dashboard() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const reduceMotion = useReducedMotion();
 
-  const persist = (next: Goal[]) => { setGoals(next); localStorage.setItem("goalflow-goals", JSON.stringify(next)); };
-  const createGoal = (goal: Goal) => { persist([goal, ...goals]); setSelectedId(goal.id); setShowCreate(false); toast.success("Goal created", { description: `${goal.name} is ready for its first milestone.` }); };
-  const toggleMilestone = (goalId: string, milestoneId: string) => {
-    const next = goals.map(goal => goal.id === goalId ? { ...goal, milestones: goal.milestones.map(milestone => milestone.id === milestoneId ? { ...milestone, completed: !milestone.completed } : milestone) } : goal);
-    persist(next);
-    const goal = next.find(item => item.id === goalId);
-    const milestone = goal?.milestones.find(item => item.id === milestoneId);
-    if (milestone?.completed) toast.success("Milestone complete", { description: "Small steps add up to a life you chose." });
+  useEffect(() => {
+    let active = true;
+    async function loadGoals() {
+      try {
+        const response = await fetch("/api/goals");
+        if (!response.ok) throw new Error("Database unavailable");
+        const payload = await response.json() as { goals: Goal[] };
+        const storedGoals = readFallbackGoals();
+        const initialGoals = payload.goals.length ? payload.goals : storedGoals;
+        if (!payload.goals.length) await Promise.all(initialGoals.map(saveGoalToDatabase));
+        if (active) {
+          setGoals(initialGoals);
+          setDatabaseReady(true);
+        }
+      } catch {
+        if (active) {
+          setGoals(readFallbackGoals());
+          info("Database unavailable", "Showing local fallback data until the Docker services are running.");
+        }
+      }
+    }
+    void loadGoals();
+    return () => { active = false; };
+  }, [info]);
+
+  const createGoal = async (goal: Goal) => {
+    setGoals(current => [goal, ...current]);
+    setSelectedId(goal.id);
+    setShowCreate(false);
+    try {
+      await saveGoalToDatabase(goal);
+      setDatabaseReady(true);
+      toast.success("Goal created", { description: `${goal.name} is ready for its first milestone.` });
+    } catch {
+      toast.error("Could not save goal", { description: "Start the Docker database and try again." });
+    }
+  };
+
+  const toggleMilestone = async (goalId: string, milestoneId: string) => {
+    const currentGoal = goals.find(goal => goal.id === goalId);
+    if (!currentGoal) return;
+    const updatedGoal = { ...currentGoal, milestones: currentGoal.milestones.map(milestone => milestone.id === milestoneId ? { ...milestone, completed: !milestone.completed } : milestone) };
+    setGoals(current => current.map(goal => goal.id === goalId ? updatedGoal : goal));
+    try {
+      await saveGoalToDatabase(updatedGoal);
+      const milestone = updatedGoal.milestones.find(item => item.id === milestoneId);
+      if (milestone?.completed) toast.success("Milestone complete", { description: "Small steps add up to a life you chose." });
+    } catch {
+      toast.error("Could not save milestone", { description: "Check that the Docker database is running." });
+    }
   };
 
   const selectedGoal = goals.find(goal => goal.id === selectedId) ?? goals[0];
@@ -383,7 +439,7 @@ export function Dashboard() {
       <aside className={`sidebar ${mobileMenu ? "open" : ""}`}>
         <div className="brand"><div className="brand-mark"><span /></div><span>goal<span>flow</span></span></div>
         <button className="mobile-close icon-button" onClick={() => setMobileMenu(false)} aria-label="Close navigation"><X size={19} /></button>
-        <div className="workspace-switch"><div className="workspace-avatar">PI</div><div><strong>Peter's space</strong><small>Personal workspace</small></div><ChevronDown size={15} /></div>
+        <div className="workspace-switch"><div className="workspace-avatar">PI</div><div><strong>Peter's space</strong><small>{databaseReady ? "PostgreSQL workspace" : "Local fallback"}</small></div><ChevronDown size={15} /></div>
         <nav className="main-nav"><span className="nav-label">Workspace</span><button className="active"><LayoutDashboard size={18} /> Overview</button><button onClick={() => document.getElementById("goals")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" })}><Grid2X2 size={18} /> My goals <em>{goals.length}</em></button><button onClick={() => toast("Insights will grow with your goals", { description: "Charts are ready for your future progress story." })}><TrendingUp size={18} /> Insights</button><span className="nav-label second">Personal</span><button onClick={() => toast("Your preferences are saved locally") }><Settings2 size={18} /> Settings</button></nav>
         <div className="sidebar-bottom"><div className="tip-card"><div className="tip-icon"><Lightbulb size={16} /></div><strong>One kind step</strong><p>You don't need a perfect plan. Just a next one.</p><button onClick={() => setShowCreate(true)}>Add a goal <ArrowUpRight size={14} /></button></div><div className="profile-row"><div className="profile-avatar">PI</div><div><strong>Peter Irungu</strong><small>Free plan</small></div><Ellipsis size={17} /></div></div>
       </aside>
