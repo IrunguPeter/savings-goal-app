@@ -183,6 +183,7 @@ interface ConfirmDialogProps {
   cancelText?: string;
   variant?: 'default' | 'destructive';
   isLoading?: boolean;
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
 }
 
 export function ConfirmDialog({
@@ -195,9 +196,10 @@ export function ConfirmDialog({
   cancelText = 'Cancel',
   variant = 'default',
   isLoading = false,
+  size = 'md',
 }: ConfirmDialogProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} title={title} size={size}>
       <p className="text-body-md text-text-secondary mb-6">{description}</p>
       <div className="flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose} disabled={isLoading}>
