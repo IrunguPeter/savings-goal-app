@@ -1,4 +1,4 @@
-export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'KES' | 'NGN' | 'ZAR' | 'INR' | 'JPY' | 'CNY' | 'AUD' | 'CAD' | 'CHF';
+export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'KSH' | 'NGN' | 'ZAR' | 'INR' | 'JPY' | 'CNY' | 'AUD' | 'CAD' | 'CHF';
 
 export interface Currency {
   code: CurrencyCode;
@@ -12,7 +12,7 @@ export const CURRENCIES: Record<CurrencyCode, Currency> = {
   USD: { code: 'USD', symbol: '$', name: 'US Dollar', locale: 'en-US', decimalDigits: 2 },
   EUR: { code: 'EUR', symbol: '€', name: 'Euro', locale: 'de-DE', decimalDigits: 2 },
   GBP: { code: 'GBP', symbol: '£', name: 'British Pound', locale: 'en-GB', decimalDigits: 2 },
-  KES: { code: 'KES', symbol: 'KSh', name: 'Kenyan Shilling', locale: 'sw-KE', decimalDigits: 2 },
+  KSH: { code: 'KSH', symbol: 'KSh', name: 'Kenyan Shilling', locale: 'sw-KE', decimalDigits: 2 },
   NGN: { code: 'NGN', symbol: '₦', name: 'Nigerian Naira', locale: 'en-NG', decimalDigits: 2 },
   ZAR: { code: 'ZAR', symbol: 'R', name: 'South African Rand', locale: 'en-ZA', decimalDigits: 2 },
   INR: { code: 'INR', symbol: '₹', name: 'Indian Rupee', locale: 'en-IN', decimalDigits: 2 },

@@ -1,371 +1,404 @@
-import { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Filter, BarChart2, Target, TrendingUp, ArrowUpDown, ChevronDown, Calendar } from 'lucide-react';
-import { cn } from '../utils/cn';
-import { formatCurrency } from '../utils/currency';
-import { CURRENCIES, type CurrencyCode } from '../types';
-import { CircularProgress } from './ui/ProgressBar';
-import { Button } from './ui/Button';
-import { Card, CardContent } from './ui/Card';
-import { GoalCard } from './GoalCard';
-import { GoalForm } from './GoalForm';
-import { useGoals } from '../hooks/useGoals';
-import { useToastHelpers } from './ui/Toast';
-import { staggerContainer, staggerItem, springConfig } from '../utils/animations';
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  CircleDollarSign,
+  Compass,
+  Ellipsis,
+  Flag,
+  Gem,
+  Goal as GoalIcon,
+  Grid2X2,
+  Home as HomeIcon,
+  LayoutDashboard,
+  Lightbulb,
+  ListChecks,
+  Menu,
+  Moon,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Settings2,
+  Sparkles,
+  Sun,
+  Target,
+  TrendingUp,
+  Trophy,
+  WalletCards,
+  X,
+  Zap,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useToastHelpers } from "./ui/Toast";
+import { useTheme } from "../hooks/useTheme";
 
-type SortOption = 'progress' | 'date' | 'amount' | 'name';
-type FilterOption = 'all' | 'active' | 'completed';
+type CurrencyCode = "USD" | "EUR" | "KSH" | "NGN" | "ZAR" | "INR" | "JPY" | "CNY" | "AUD" | "CAD" | "CHF" | "GBP";
+type GoalColor = "orange" | "blue" | "purple" | "green" | "pink";
+
+type Milestone = {
+  id: string;
+  name: string;
+  target: number;
+  date: string;
+  completed: boolean;
+};
+
+type Goal = {
+  id: string;
+  name: string;
+  description: string;
+  target: number;
+  saved: number;
+  currency: CurrencyCode;
+  date: string;
+  color: GoalColor;
+  icon: string;
+  milestones: Milestone[];
+};
+
+type GoalForm = Omit<Goal, "id" | "saved">;
+
+const currencies: CurrencyCode[] = ["USD", "EUR", "KSH", "NGN", "ZAR", "INR", "JPY", "CNY", "AUD", "CAD", "CHF", "GBP"];
+const colorOptions: GoalColor[] = ["orange", "blue", "purple", "green", "pink"];
+const colorHex: Record<GoalColor, string> = {
+  orange: "#e78345",
+  blue: "#5c82d9",
+  purple: "#9174d8",
+  green: "#75a984",
+  pink: "#d97893",
+};
+const iconOptions = ["home", "travel", "camera", "gem", "goal", "zap"];
+const iconMap: Record<string, LucideIcon> = {
+  home: HomeIcon,
+  travel: Compass,
+  camera: Sparkles,
+  gem: Gem,
+  goal: GoalIcon,
+  zap: Zap,
+};
+const ratesToUsd: Record<CurrencyCode, number> = {
+  USD: 1,
+  EUR: 1.09,
+  KSH: 0.0077,
+  NGN: 0.00062,
+  ZAR: 0.055,
+  INR: 0.012,
+  JPY: 0.0067,
+  CNY: 0.138,
+  AUD: 0.65,
+  CAD: 0.72,
+  CHF: 1.13,
+  GBP: 1.27,
+};
+
+const defaultGoals: Goal[] = [
+  {
+    id: "home-deposit",
+    name: "Home deposit",
+    description: "Building a place that feels like ours.",
+    target: 42000,
+    saved: 29450,
+    currency: "USD",
+    date: "2027-08-20",
+    color: "orange",
+    icon: "home",
+    milestones: [
+      { id: "hd-1", name: "Emergency buffer", target: 10000, date: "2026-12-20", completed: true },
+      { id: "hd-2", name: "First 50%", target: 21000, date: "2027-02-18", completed: true },
+      { id: "hd-3", name: "Final deposit", target: 42000, date: "2027-08-20", completed: false },
+    ],
+  },
+  {
+    id: "creative-studio",
+    name: "Creative studio",
+    description: "A brighter space for better ideas.",
+    target: 15000,
+    saved: 8350,
+    currency: "USD",
+    date: "2027-04-10",
+    color: "purple",
+    icon: "camera",
+    milestones: [
+      { id: "cs-1", name: "Desk + lighting", target: 4500, date: "2026-12-30", completed: true },
+      { id: "cs-2", name: "Camera upgrade", target: 10000, date: "2027-02-15", completed: false },
+      { id: "cs-3", name: "Room setup", target: 15000, date: "2027-04-10", completed: false },
+    ],
+  },
+  {
+    id: "coast-trip",
+    name: "Coast trip",
+    description: "Seven slow days by the Indian Ocean.",
+    target: 180000,
+    saved: 108000,
+    currency: "KSH",
+    date: "2027-01-24",
+    color: "blue",
+    icon: "travel",
+    milestones: [
+      { id: "ct-1", name: "Flights", target: 65000, date: "2026-12-15", completed: true },
+      { id: "ct-2", name: "Stay", target: 125000, date: "2027-01-05", completed: false },
+      { id: "ct-3", name: "Slow mornings", target: 180000, date: "2027-01-24", completed: false },
+    ],
+  },
+  {
+    id: "wedding-weekend",
+    name: "Wedding weekend",
+    description: "Making room for the people we love.",
+    target: 12000,
+    saved: 9600,
+    currency: "USD",
+    date: "2027-06-12",
+    color: "pink",
+    icon: "gem",
+    milestones: [
+      { id: "ww-1", name: "Venue deposit", target: 4000, date: "2026-12-21", completed: true },
+      { id: "ww-2", name: "Catering", target: 8000, date: "2027-02-20", completed: true },
+      { id: "ww-3", name: "The details", target: 12000, date: "2027-06-12", completed: false },
+    ],
+  },
+];
+
+const trendData = [
+  { month: "Aug", amount: 12 },
+  { month: "Sep", amount: 18 },
+  { month: "Oct", amount: 21 },
+  { month: "Nov", amount: 29 },
+  { month: "Dec", amount: 37 },
+  { month: "Jan", amount: 45 },
+  { month: "Feb", amount: 54 },
+  { month: "Mar", amount: 63 },
+  { month: "Apr", amount: 71 },
+];
+
+const blankForm = (): GoalForm => ({
+  name: "",
+  description: "",
+  target: 5000,
+  currency: "USD",
+  date: "2027-06-30",
+  color: "orange",
+  icon: "goal",
+  milestones: [
+    { id: `milestone-${Date.now()}`, name: "First step", target: 1000, date: "2027-02-28", completed: false },
+  ],
+});
+
+function formatCurrency(value: number, currency: CurrencyCode, compact = false) {
+  if (currency === "KSH") {
+    const formatted = new Intl.NumberFormat("en-US", {
+      maximumFractionDigits: 0,
+      notation: compact && Math.abs(value) >= 1000 ? "compact" : "standard",
+    }).format(value);
+    return `KSh ${formatted}`;
+  }
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+    notation: compact && Math.abs(value) >= 1000 ? "compact" : "standard",
+  }).format(value);
+}
+
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(`${date}T12:00:00`));
+}
+
+function progressOf(goal: Goal) {
+  return Math.min(100, Math.round((goal.saved / goal.target) * 100));
+}
+
+function daysUntil(date: string) {
+  const now = new Date("2026-12-09T12:00:00");
+  const end = new Date(`${date}T12:00:00`);
+  return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 86400000));
+}
+
+function CircularProgress({ value, color, size = 104 }: { value: number; color: GoalColor; size?: number }) {
+  const reduceMotion = useReducedMotion();
+  const radius = 46;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <div className="ring-wrap" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 104 104" className="ring-svg" aria-label={`${value}% complete`}>
+        <circle className="ring-track" cx="52" cy="52" r={radius} />
+        <motion.circle
+          className="ring-value"
+          cx="52"
+          cy="52"
+          r={radius}
+          style={{ stroke: colorHex[color], strokeDasharray: circumference, transformOrigin: "52px 52px" }}
+          initial={{ strokeDashoffset: circumference }}
+          animate={{ strokeDashoffset: circumference - (value / 100) * circumference }}
+          transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 90, damping: 18, delay: 0.15 }}
+        />
+      </svg>
+      <div className="ring-label"><strong>{value}%</strong><span>saved</span></div>
+    </div>
+  );
+}
+
+function GoalIconBadge({ goal, large = false }: { goal: Goal; large?: boolean }) {
+  const Icon = iconMap[goal.icon] ?? Target;
+  return (
+    <div className={`goal-icon ${goal.color} ${large ? "large" : ""}`}>
+      <Icon size={large ? 23 : 19} strokeWidth={1.8} />
+    </div>
+  );
+}
+
+function StatCard({ icon: Icon, eyebrow, value, detail, tone }: { icon: LucideIcon; eyebrow: string; value: string; detail: string; tone: string }) {
+  return (
+    <motion.div className="stat-card" whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 280, damping: 22 }}>
+      <div className={`stat-icon ${tone}`}><Icon size={17} /></div>
+      <div className="stat-copy"><span>{eyebrow}</span><strong>{value}</strong><small>{detail}</small></div>
+      <ArrowUpRight className="stat-arrow" size={16} />
+    </motion.div>
+  );
+}
+
+function GoalCard({ goal, onSelect, selected, onToggleMilestone }: { goal: Goal; onSelect: () => void; selected: boolean; onToggleMilestone: (milestoneId: string) => void }) {
+  const { info } = useToastHelpers();
+  const progress = progressOf(goal);
+  const completed = goal.milestones.filter(milestone => milestone.completed).length;
+  const next = goal.milestones.find(milestone => !milestone.completed);
+  const reduceMotion = useReducedMotion();
+  return (
+    <motion.article
+      layout
+      className={`goal-card ${selected ? "selected" : ""}`}
+      initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={{ y: -4 }}
+      transition={{ type: "spring", stiffness: 240, damping: 24 }}
+      onClick={onSelect}
+    >
+      <div className="goal-card-top">
+        <GoalIconBadge goal={goal} />
+        <div className="goal-heading"><h3>{goal.name}</h3><p>{goal.description}</p></div>
+        <button className="icon-button subtle" aria-label={`More options for ${goal.name}`} onClick={event => { event.stopPropagation(); info("More goal actions are coming soon"); }}><MoreHorizontal size={18} /></button>
+      </div>
+      <div className="goal-numbers"><div><span>Saved so far</span><strong>{formatCurrency(goal.saved, goal.currency)}</strong></div><div className="goal-deadline"><span>Target date</span><strong>{formatDate(goal.date)}</strong></div></div>
+      <div className="progress-line"><motion.div initial={{ width: 0 }} animate={{ width: `${progress}%` }} transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 70, damping: 16, delay: 0.2 }} style={{ background: colorHex[goal.color] }} /></div>
+      <div className="goal-footer"><span className="progress-text"><b>{progress}%</b> of {formatCurrency(goal.target, goal.currency, true)}</span><span className="milestone-count"><ListChecks size={14} /> {completed}/{goal.milestones.length} steps</span></div>
+      {selected && next && (
+        <div className="next-step" onClick={event => event.stopPropagation()}>
+          <div className="next-step-copy"><span>Up next</span><strong>{next.name}</strong><small>Due {formatDate(next.date)}</small></div>
+          <button className={`step-check ${next.completed ? "done" : ""}`} aria-label={`Mark ${next.name} complete`} onClick={() => onToggleMilestone(next.id)}>{next.completed && <Check size={14} />}</button>
+        </div>
+      )}
+    </motion.article>
+  );
+}
+
+function CreateGoalModal({ onClose, onCreate }: { onClose: () => void; onCreate: (goal: Goal) => void }) {
+  const { error } = useToastHelpers();
+  const [form, setForm] = useState<GoalForm>(blankForm);
+  const [step, setStep] = useState<1 | 2>(1);
+  const reduceMotion = useReducedMotion();
+  const update = <K extends keyof GoalForm>(key: K, value: GoalForm[K]) => setForm(current => ({ ...current, [key]: value }));
+  const updateMilestone = (id: string, key: keyof Milestone, value: string | number) => setForm(current => ({ ...current, milestones: current.milestones.map(item => item.id === id ? { ...item, [key]: value } : item) }));
+  const addMilestone = () => setForm(current => ({ ...current, milestones: [...current.milestones, { id: `milestone-${Date.now()}`, name: "", target: 1000, date: current.date, completed: false }] }));
+  const removeMilestone = (id: string) => setForm(current => ({ ...current, milestones: current.milestones.filter(item => item.id !== id) }));
+  const submit = () => {
+    if (!form.name.trim()) { error("Give your goal a name first"); setStep(1); return; }
+    onCreate({ ...form, id: `goal-${Date.now()}`, saved: 0, name: form.name.trim(), description: form.description.trim() || "A goal worth making space for." });
+  };
+  return (
+    <AnimatePresence>
+      <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
+        <motion.div className="goal-modal" role="dialog" aria-modal="true" aria-labelledby="create-goal-title" initial={reduceMotion ? false : { opacity: 0, y: 20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12 }} transition={{ type: "spring", stiffness: 260, damping: 25 }} onMouseDown={event => event.stopPropagation()}>
+          <div className="modal-header"><div><span className="overline">New intention</span><h2 id="create-goal-title">Create a goal</h2><p>Make the next meaningful thing feel tangible.</p></div><button className="icon-button" onClick={onClose} aria-label="Close modal"><X size={19} /></button></div>
+          <div className="modal-steps"><span className={step === 1 ? "active" : "complete"}><b>01</b> Goal details</span><i /><span className={step === 2 ? "active" : ""}><b>02</b> Milestones</span></div>
+          {step === 1 ? (
+            <div className="modal-body">
+              <label>Goal name<input autoFocus value={form.name} onChange={event => update("name", event.target.value)} placeholder="e.g. A home of our own" /></label>
+              <label>Short description<textarea value={form.description} onChange={event => update("description", event.target.value)} placeholder="What will this make possible?" rows={2} /></label>
+              <div className="form-grid two"><label>Target amount<div className="amount-input"><select value={form.currency} onChange={event => update("currency", event.target.value as CurrencyCode)}>{currencies.map(currency => <option key={currency}>{currency}</option>)}</select><input type="number" min="1" value={form.target} onChange={event => update("target", Number(event.target.value))} /></div></label><label>Target date<input type="date" value={form.date} onChange={event => update("date", event.target.value)} /></label></div>
+              <div className="form-field"><span className="field-label">Choose an icon</span><div className="icon-picker">{iconOptions.map(icon => { const Icon = iconMap[icon]; return <button type="button" key={icon} className={form.icon === icon ? "selected" : ""} onClick={() => update("icon", icon)}><Icon size={18} /></button>; })}</div></div>
+              <div className="form-field"><span className="field-label">Accent color</span><div className="color-picker">{colorOptions.map(color => <button type="button" key={color} aria-label={color} className={form.color === color ? "selected" : ""} style={{ background: colorHex[color] }} onClick={() => update("color", color)} />)}</div></div>
+            </div>
+          ) : (
+            <div className="modal-body milestones-editor"><div className="milestone-intro"><div className="mini-icon"><Flag size={17} /></div><div><strong>Small steps, real momentum.</strong><p>Give your future self a few clear wins to look forward to.</p></div></div>{form.milestones.map((milestone, index) => <div className="milestone-row" key={milestone.id}><span className="milestone-index">{String(index + 1).padStart(2, "0")}</span><input aria-label={`Milestone ${index + 1} name`} value={milestone.name} onChange={event => updateMilestone(milestone.id, "name", event.target.value)} placeholder="Milestone name" /><input aria-label={`Milestone ${index + 1} target`} type="number" min="1" value={milestone.target} onChange={event => updateMilestone(milestone.id, "target", Number(event.target.value))} /><input aria-label={`Milestone ${index + 1} date`} type="date" value={milestone.date} onChange={event => updateMilestone(milestone.id, "date", event.target.value)} />{form.milestones.length > 1 && <button className="icon-button subtle" type="button" onClick={() => removeMilestone(milestone.id)} aria-label="Remove milestone"><X size={16} /></button>}</div>)}<button className="add-milestone" type="button" onClick={addMilestone}><Plus size={15} /> Add another milestone</button></div>
+          )}
+          <div className="modal-actions">{step === 2 && <button className="text-button" type="button" onClick={() => setStep(1)}>Back</button>}<div className="modal-actions-right"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button>{step === 1 ? <button className="primary-button" type="button" onClick={() => setStep(2)}>Continue <ArrowUpRight size={16} /></button> : <button className="primary-button" type="button" onClick={submit}>Create goal <Sparkles size={16} /></button>}</div></div>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  );
+}
 
 export function Dashboard() {
-  const { success } = useToastHelpers();
-  const {
-    goals,
-    settings,
-    activeGoals,
-    totalSaved,
-    totalTarget,
-    overallProgress,
-    addGoal,
-    editGoal,
-    removeGoal,
-    addGoalMilestone,
-    editMilestone,
-    contribute,
-    updateSettings,
-    sortedGoals,
-  } = useGoals();
+  const { resolvedTheme, setTheme } = useTheme("system");
+  const theme = resolvedTheme;
+  const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
+  const { info, success, error } = useToastHelpers();
+  const toast = Object.assign(
+    (message: string, options?: { description?: string }) => info(message, options?.description),
+    {
+      success: (message: string, options?: { description?: string }) => success(message, options?.description),
+      error: (message: string) => error(message),
+    },
+  );
+  const [goals, setGoals] = useState<Goal[]>(() => {
+    try {
+      const stored = localStorage.getItem("goalflow-goals");
+      if (!stored) return defaultGoals;
+      const parsed = JSON.parse(stored) as Goal[];
+      return parsed.map(goal => ({ ...goal, currency: (goal.currency as string) === "KES" ? "KSH" : goal.currency } as Goal));
+    } catch { return defaultGoals; }
+  });
+  const [showCreate, setShowCreate] = useState(false);
+  const [selectedId, setSelectedId] = useState("home-deposit");
+  const [filter, setFilter] = useState<"all" | "in-progress" | "completed">("all");
+  const [search, setSearch] = useState("");
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const reduceMotion = useReducedMotion();
 
-  const [showCreateGoal, setShowCreateGoal] = useState(false);
-  const [editingGoal, setEditingGoal] = useState<typeof goals[0] | null>(null);
-  const [sortBy, setSortBy] = useState<SortOption>('progress');
-  const [filterBy, setFilterBy] = useState<FilterOption>('all');
-  const [showSortMenu, setShowSortMenu] = useState(false);
-  const [showCurrencyMenu, setShowCurrencyMenu] = useState(false);
-
-  const filteredGoals = useMemo(() => {
-    let result = sortedGoals(sortBy);
-    if (filterBy === 'active') result = result.filter(g => !g.completed);
-    if (filterBy === 'completed') result = result.filter(g => g.completed);
-    return result;
-  }, [goals, sortBy, filterBy, sortedGoals]);
-
-  const currency = CURRENCIES[settings.currency as CurrencyCode] || CURRENCIES.USD;
-
-  const handleCreateGoal = (data: any) => {
-    const goal = addGoal(data);
-    success('Goal Created', `"${goal.name}" has been created!`);
+  const persist = (next: Goal[]) => { setGoals(next); localStorage.setItem("goalflow-goals", JSON.stringify(next)); };
+  const createGoal = (goal: Goal) => { persist([goal, ...goals]); setSelectedId(goal.id); setShowCreate(false); toast.success("Goal created", { description: `${goal.name} is ready for its first milestone.` }); };
+  const toggleMilestone = (goalId: string, milestoneId: string) => {
+    const next = goals.map(goal => goal.id === goalId ? { ...goal, milestones: goal.milestones.map(milestone => milestone.id === milestoneId ? { ...milestone, completed: !milestone.completed } : milestone) } : goal);
+    persist(next);
+    const goal = next.find(item => item.id === goalId);
+    const milestone = goal?.milestones.find(item => item.id === milestoneId);
+    if (milestone?.completed) toast.success("Milestone complete", { description: "Small steps add up to a life you chose." });
   };
 
-  const handleEditGoal = (goal: typeof goals[0]) => {
-    setEditingGoal(goal);
-  };
-
-  const handleUpdateGoal = (data: any) => {
-    if (editingGoal) {
-      editGoal(editingGoal.id, data);
-      success('Goal Updated', `"${data.name}" has been updated!`);
-      setEditingGoal(null);
-    }
-  };
-
-  const handleDeleteGoal = (goalId: string) => {
-    const goal = goals.find(g => g.id === goalId);
-    removeGoal(goalId);
-    if (goal) {
-      success('Goal Deleted', `"${goal.name}" has been deleted.`);
-    }
-  };
-
-  const handleAddMilestone = (goalId: string) => {
-    addGoalMilestone(goalId, {
-      title: '',
-      targetAmount: 0,
-      targetDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    });
-  };
-
-  const handleToggleMilestone = (goalId: string, milestoneId: string) => {
-    const goal = goals.find(g => g.id === goalId);
-    const milestone = goal?.milestones.find(m => m.id === milestoneId);
-    if (goal && milestone) {
-      editMilestone(goalId, milestoneId, { completed: !milestone.completed });
-    }
-  };
-
-  const handleContribute = (goalId: string, amount: number, milestoneId?: string) => {
-    contribute(goalId, amount, milestoneId);
-    success('Savings Added', `${formatCurrency(amount, settings.currency as CurrencyCode, { showCode: true })} added to your goal!`);
-  };
+  const selectedGoal = goals.find(goal => goal.id === selectedId) ?? goals[0];
+  const visibleGoals = useMemo(() => goals.filter(goal => {
+    const matchesSearch = `${goal.name} ${goal.description}`.toLowerCase().includes(search.toLowerCase());
+    const matchesFilter = filter === "all" || (filter === "completed" ? progressOf(goal) >= 100 : progressOf(goal) < 100);
+    return matchesSearch && matchesFilter;
+  }), [goals, filter, search]);
+  const totalSavedUsd = Math.round(goals.reduce((sum, goal) => sum + goal.saved * ratesToUsd[goal.currency], 0));
+  const activeCount = goals.filter(goal => progressOf(goal) < 100).length;
+  const completedMilestones = goals.flatMap(goal => goal.milestones).filter(milestone => milestone.completed).length;
+  const upcoming = [...goals].sort((a, b) => daysUntil(a.date) - daysUntil(b.date))[0];
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <header className="sticky top-0 z-40 bg-background/80 backdrop-blur-lg border-b border-border">
-        <div className="max-w-6xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div className="flex items-center gap-3">
-              <motion.div
-                className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center"
-                initial={{ scale: 0, rotate: -90 }}
-                animate={{ scale: 1, rotate: 0 }}
-                transition={springConfig.bouncy}
-              >
-                <Target className="w-5 h-5 text-text-on-primary" />
-              </motion.div>
-              <div>
-                <h1 className="text-display font-display text-text-primary">Savings Goals</h1>
-                <p className="text-body-sm text-text-secondary">Track your progress, achieve your dreams</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {/* Currency Selector */}
-              <div className="relative">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowCurrencyMenu(!showCurrencyMenu)}
-                  leftIcon={<span className="text-body-lg">{currency.symbol}</span>}
-                  rightIcon={<ChevronDown className="w-4 h-4" />}
-                  aria-label="Select currency"
-                >
-                  {currency.code}
-                </Button>
-                {showCurrencyMenu && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setShowCurrencyMenu(false)} />
-                    <motion.div
-                      className="absolute right-0 top-full z-50 mt-2 surface-elevated rounded-card shadow-elevation-3 border border-border py-1 min-w-[180px]"
-                      initial={{ opacity: 0, y: -8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                    >
-                      {Object.entries(CURRENCIES).map(([code, curr]) => (
-                        <button
-                          key={code}
-                          onClick={() => {
-                            updateSettings({ currency: code as CurrencyCode });
-                            setShowCurrencyMenu(false);
-                          }}
-                          className={cn(
-                            'w-full px-4 py-2 text-left text-body-md flex items-center gap-3',
-                            settings.currency === code ? 'bg-primary/10 text-primary' : 'text-text-primary hover:bg-surface-hover'
-                          )}
-                        >
-                          <span className="text-body-lg">{curr.symbol}</span>
-                          <span>{curr.name} ({code})</span>
-                          {settings.currency === code && <TrendingUp className="w-4 h-4 ml-auto" />}
-                        </button>
-                      ))}
-                    </motion.div>
-                  </>
-                )}
-              </div>
-
-              {/* Sort/Filter */}
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setShowSortMenu(!showSortMenu)} aria-label="Sort and filter">
-                  <Filter className="w-5 h-5" />
-                </Button>
-                {showSortMenu && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setShowSortMenu(false)} />
-                    <motion.div
-                      className="absolute right-0 top-full z-50 mt-2 surface-elevated rounded-card shadow-elevation-3 border border-border py-1 min-w-[200px]"
-                      initial={{ opacity: 0, y: -8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                    >
-                      <div className="px-4 py-2 border-b border-border">
-                        <p className="text-label-ledger text-text-secondary uppercase tracking-wider">Sort by</p>
-                      </div>
-                      {(['progress', 'date', 'amount', 'name'] as SortOption[]).map(option => (
-                        <button
-                          key={option}
-                          onClick={() => { setSortBy(option); setShowSortMenu(false); }}
-                          className={cn(
-                            'w-full px-4 py-2 text-left text-body-md flex items-center gap-2',
-                            sortBy === option ? 'bg-primary/10 text-primary' : 'text-text-primary hover:bg-surface-hover'
-                          )}
-                        >
-                          {option === 'progress' && <TrendingUp className="w-4 h-4" />}
-                          {option === 'date' && <Calendar className="w-4 h-4" />}
-                          {option === 'amount' && <BarChart2 className="w-4 h-4" />}
-                          {option === 'name' && <ArrowUpDown className="w-4 h-4" />}
-                          {option.charAt(0).toUpperCase() + option.slice(1)}
-                          {sortBy === option && <TrendingUp className="w-4 h-4 ml-auto" />}
-                        </button>
-                      ))}
-                      <div className="px-4 py-2 border-t border-border">
-                        <p className="text-label-ledger text-text-secondary uppercase tracking-wider mb-2">Filter</p>
-                        {(['all', 'active', 'completed'] as FilterOption[]).map(option => (
-                          <button
-                            key={option}
-                            onClick={() => { setFilterBy(option); setShowSortMenu(false); }}
-                            className={cn(
-                              'w-full px-4 py-2 text-left text-body-md flex items-center gap-2',
-                              filterBy === option ? 'bg-primary/10 text-primary' : 'text-text-primary hover:bg-surface-hover'
-                            )}
-                          >
-                            {option.charAt(0).toUpperCase() + option.slice(1)}
-                            {filterBy === option && <TrendingUp className="w-4 h-4 ml-auto" />}
-                          </button>
-                        ))}
-                      </div>
-                    </motion.div>
-                  </>
-                )}
-              </div>
-
-              {/* Create Goal Button */}
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() => setShowCreateGoal(true)}
-                leftIcon={<Plus className="w-5 h-5" />}
-              >
-                New Goal
-              </Button>
-            </div>
-          </div>
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileMenu ? "open" : ""}`}>
+        <div className="brand"><div className="brand-mark"><span /></div><span>goal<span>flow</span></span></div>
+        <button className="mobile-close icon-button" onClick={() => setMobileMenu(false)} aria-label="Close navigation"><X size={19} /></button>
+        <div className="workspace-switch"><div className="workspace-avatar">PI</div><div><strong>Peter's space</strong><small>Personal workspace</small></div><ChevronDown size={15} /></div>
+        <nav className="main-nav"><span className="nav-label">Workspace</span><button className="active"><LayoutDashboard size={18} /> Overview</button><button onClick={() => document.getElementById("goals")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" })}><Grid2X2 size={18} /> My goals <em>{goals.length}</em></button><button onClick={() => toast("Insights will grow with your goals", { description: "Charts are ready for your future progress story." })}><TrendingUp size={18} /> Insights</button><span className="nav-label second">Personal</span><button onClick={() => toast("Your preferences are saved locally") }><Settings2 size={18} /> Settings</button></nav>
+        <div className="sidebar-bottom"><div className="tip-card"><div className="tip-icon"><Lightbulb size={16} /></div><strong>One kind step</strong><p>You don't need a perfect plan. Just a next one.</p><button onClick={() => setShowCreate(true)}>Add a goal <ArrowUpRight size={14} /></button></div><div className="profile-row"><div className="profile-avatar">PI</div><div><strong>Peter Irungu</strong><small>Free plan</small></div><Ellipsis size={17} /></div></div>
+      </aside>
+      {mobileMenu && <div className="mobile-overlay" onClick={() => setMobileMenu(false)} />}
+      <main className="main-content">
+        <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMobileMenu(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumb"><span>Workspace</span><b>/</b><strong>Overview</strong></div><div className="topbar-actions"><div className="search-box"><Search size={16} /><input aria-label="Search goals" placeholder="Search goals" value={search} onChange={event => setSearch(event.target.value)} /><kbd>⌘ K</kbd></div><button className="theme-toggle" onClick={toggleTheme} aria-label="Toggle theme">{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button className="avatar-button">PI</button></div></header>
+        <div className="page-inner">
+          <section className="welcome-row"><div><span className="overline">Wednesday, December 9, 2026</span><h1>Good morning, Peter <span>✦</span></h1><p>Keep your eyes on what matters. Your future is taking shape.</p></div><button className="primary-button create-button" onClick={() => setShowCreate(true)}><Plus size={17} /> Create goal</button></section>
+          <section className="stats-grid"><StatCard icon={WalletCards} eyebrow="Total saved" value={formatCurrency(totalSavedUsd, "USD", true)} detail="Across your goals" tone="orange" /><StatCard icon={Target} eyebrow="Active goals" value={String(activeCount).padStart(2, "0")} detail={`${goals.length - activeCount} completed so far`} tone="blue" /><StatCard icon={Flag} eyebrow="Next target" value={upcoming ? `${daysUntil(upcoming.date)} days` : "—"} detail={upcoming ? upcoming.name : "Create a goal"} tone="purple" /><StatCard icon={Trophy} eyebrow="Milestones" value={String(completedMilestones).padStart(2, "0")} detail="Little wins this season" tone="green" /></section>
+          <section className="insight-grid"><div className="insight-card progress-insight"><div className="section-heading"><div><span className="overline">Your rhythm</span><h2>Progress, at a glance</h2></div><button className="icon-button subtle" onClick={() => toast("Your full history is coming soon")}><MoreHorizontal size={18} /></button></div><div className="progress-insight-body"><div className="big-ring"><CircularProgress value={Math.round(goals.reduce((sum, goal) => sum + progressOf(goal), 0) / Math.max(1, goals.length))} color="orange" size={150} /><span className="ring-caption">overall progress</span></div><div className="insight-copy"><div className="big-number">{formatCurrency(totalSavedUsd, "USD", true)}<span> saved in total</span></div><p>Your consistency is doing the heavy lifting. Keep this pace and you'll reach your next major target sooner than planned.</p><div className="insight-meta"><span><i className="dot orange" /> On track <b>{Math.max(1, goals.filter(goal => progressOf(goal) >= 60).length)}</b></span><span><i className="dot purple" /> In progress <b>{activeCount}</b></span></div></div></div></div><div className="insight-card trend-insight"><div className="section-heading"><div><span className="overline">Momentum</span><h2>Steady feels good</h2></div><span className="trend-badge"><TrendingUp size={14} /> +18.4%</span></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trendData} margin={{ top: 18, right: 0, left: -28, bottom: 0 }}><defs><linearGradient id="momentumFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#e78345" stopOpacity={0.3} /><stop offset="100%" stopColor="#e78345" stopOpacity={0} /></linearGradient></defs><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#92958e", fontSize: 11 }} /><YAxis hide domain={[0, 80]} /><Tooltip cursor={{ stroke: "#d6d9d3", strokeDasharray: "4 4" }} contentStyle={{ borderRadius: 12, border: "1px solid #e6e8e2", boxShadow: "0 8px 20px rgba(25,35,28,.08)", fontSize: 12 }} /><Area type="monotone" dataKey="amount" stroke="#e78345" strokeWidth={2.5} fill="url(#momentumFill)" dot={false} activeDot={{ r: 5, fill: "#e78345", stroke: "#fff", strokeWidth: 3 }} /></AreaChart></ResponsiveContainer></div><div className="chart-foot"><span>Aug 2026</span><strong>Apr 2027</strong></div></div></section>
+          <section className="goals-section" id="goals"><div className="section-heading goals-heading"><div><span className="overline">Your intentions</span><h2>Active goals <span>{goals.length}</span></h2></div><div className="goal-controls"><div className="segmented-control">{(["all", "in-progress", "completed"] as const).map(item => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item === "all" ? "All goals" : item === "in-progress" ? "In progress" : "Completed"}</button>)}</div><button className="secondary-button compact" onClick={() => setShowCreate(true)}><Plus size={15} /> New goal</button></div></div><div className="goals-layout"><div className="goal-list">{visibleGoals.length ? visibleGoals.map(goal => <GoalCard key={goal.id} goal={goal} selected={selectedId === goal.id} onSelect={() => setSelectedId(goal.id)} onToggleMilestone={milestoneId => toggleMilestone(goal.id, milestoneId)} />) : <div className="empty-state"><div className="empty-icon"><Search size={20} /></div><h3>No goals found</h3><p>Try a different search or create a new intention.</p><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={16} /> Create goal</button></div>}</div>{selectedGoal && <aside className="goal-detail"><div className="detail-header"><div><span className="overline">Selected goal</span><h3>{selectedGoal.name}</h3></div><GoalIconBadge goal={selectedGoal} large /></div><div className="detail-progress"><CircularProgress value={progressOf(selectedGoal)} color={selectedGoal.color} size={132} /><div><span className="detail-label">Target date</span><strong>{formatDate(selectedGoal.date)}</strong><small>{daysUntil(selectedGoal.date)} days to go</small></div></div><div className="detail-divider" /><div className="detail-section-title"><span>Milestones</span><small>{selectedGoal.milestones.filter(m => m.completed).length} of {selectedGoal.milestones.length} complete</small></div><div className="milestone-list">{selectedGoal.milestones.map((milestone, index) => <button className={`milestone-item ${milestone.completed ? "completed" : ""}`} key={milestone.id} onClick={() => toggleMilestone(selectedGoal.id, milestone.id)}><span className="milestone-dot">{milestone.completed ? <Check size={13} /> : String(index + 1).padStart(2, "0")}</span><span className="milestone-content"><strong>{milestone.name}</strong><small>{formatCurrency(milestone.target, selectedGoal.currency)} · {formatDate(milestone.date)}</small></span><ChevronDown size={15} /></button>)}</div><button className="detail-action" onClick={() => toast("Keep showing up", { description: "Editing saved amounts is on the way." })}><CircleDollarSign size={16} /> Update saved amount <ArrowUpRight size={15} /></button></aside>}</div></section>
+          <footer className="app-footer"><span><span className="footer-mark">✦</span> Built for small, meaningful progress.</span><span>Private by default · Saved on this device</span></footer>
         </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 py-6">
-        {/* Summary Cards */}
-        <motion.div
-          variants={staggerContainer}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6"
-        >
-          <motion.div variants={staggerItem}>
-            <Card variant="elevated" padding="md">
-              <CardContent className="pt-0">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-body-sm text-text-secondary">Total Saved</p>
-                    <p className="text-currency-hero font-mono tabular-nums text-text-primary mt-1">
-                      {formatCurrency(totalSaved, settings.currency as CurrencyCode, { showCode: true })}
-                    </p>
-                  </div>
-                  <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center">
-                    <TrendingUp className="w-6 h-6 text-primary" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-
-          <motion.div variants={staggerItem}>
-            <Card variant="elevated" padding="md">
-              <CardContent className="pt-0">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-body-sm text-text-secondary">Total Target</p>
-                    <p className="text-currency-hero font-mono tabular-nums text-text-primary mt-1">
-                      {formatCurrency(totalTarget, settings.currency as CurrencyCode, { showCode: true })}
-                    </p>
-                  </div>
-                  <div className="w-12 h-12 rounded-lg bg-secondary/10 flex items-center justify-center">
-                    <Target className="w-6 h-6 text-secondary" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-
-          <motion.div variants={staggerItem}>
-            <Card variant="elevated" padding="md">
-              <CardContent className="pt-0">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-body-sm text-text-secondary">Overall Progress</p>
-                    <p className="text-currency-hero font-mono tabular-nums text-text-primary mt-1">{overallProgress}%</p>
-                  </div>
-                  <CircularProgress value={overallProgress} size={56} strokeWidth={5} color="secondary" showValue={false} />
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-
-          <motion.div variants={staggerItem}>
-            <Card variant="elevated" padding="md">
-              <CardContent className="pt-0">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-body-sm text-text-secondary">Active Goals</p>
-                    <p className="text-currency-hero font-mono tabular-nums text-text-primary mt-1">{activeGoals.length}</p>
-                  </div>
-                  <div className="w-12 h-12 rounded-lg bg-tertiary/10 flex items-center justify-center">
-                    <Target className="w-6 h-6 text-tertiary" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        </motion.div>
-
-        {/* Goals List */}
-        <AnimatePresence mode="wait">
-          {filteredGoals.length > 0 ? (
-            <motion.div
-              key="goals-list"
-              variants={staggerContainer}
-              className="space-y-4"
-            >
-              {filteredGoals.map((goal) => (
-                <motion.div key={goal.id} variants={staggerItem}>
-                  <GoalCard
-                    goal={goal}
-                    onEdit={handleEditGoal}
-                    onDelete={handleDeleteGoal}
-                    onContribute={handleContribute}
-                    onAddMilestone={handleAddMilestone}
-                    onToggleMilestone={handleToggleMilestone}
-                  />
-                </motion.div>
-              ))}
-            </motion.div>
-          ) : (
-            <motion.div
-              key="empty-state"
-              variants={staggerItem}
-              className="empty-state"
-            >
-              <Target className="empty-state-icon" />
-              <h2 className="empty-state-title">No goals yet</h2>
-              <p className="empty-state-description">
-                {filterBy === 'all'
-                  ? 'Create your first savings goal to start tracking your progress'
-                  : filterBy === 'active'
-                  ? 'No active goals. Create a new goal or check completed goals.'
-                  : 'No completed goals yet. Keep saving to reach your targets!'}
-              </p>
-              <Button size="lg" className="mt-4" onClick={() => setShowCreateGoal(true)}>
-                <Plus className="w-4 h-4" />
-                Create Your First Goal
-              </Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </main>
-
-      {/* Create/Edit Goal Modal */}
-      <GoalForm
-        isOpen={showCreateGoal}
-        onClose={() => setShowCreateGoal(false)}
-        onSubmit={handleCreateGoal}
-        submitLabel="Create Goal"
-      />
-
-      <GoalForm
-        isOpen={!!editingGoal}
-        onClose={() => setEditingGoal(null)}
-        onSubmit={handleUpdateGoal}
-        initialData={editingGoal || undefined}
-        isEditing
-        submitLabel="Save Changes"
-      />
+      {showCreate && <CreateGoalModal onClose={() => setShowCreate(false)} onCreate={createGoal} />}
     </div>
   );
 }
