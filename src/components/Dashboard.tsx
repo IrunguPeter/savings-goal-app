@@ -26,12 +26,14 @@ import {
   Trophy,
   WalletCards,
   X,
+  Trash2,
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useToastHelpers } from "./ui/Toast";
+import { ConfirmDialog } from "./ui/Modal";
 import { useTheme } from "../hooks/useTheme";
 
 type CurrencyCode = "USD" | "EUR" | "KSH" | "NGN" | "ZAR" | "INR" | "JPY" | "CNY" | "AUD" | "CAD" | "CHF" | "GBP";
@@ -226,6 +228,14 @@ function readFallbackGoals() {
   }
 }
 
+function saveFallbackGoals(goals: Goal[]) {
+  try {
+    localStorage.setItem("goalflow-goals", JSON.stringify(goals));
+  } catch {
+    // Local fallback storage is best-effort.
+  }
+}
+
 async function saveGoalToDatabase(goal: Goal) {
   const response = await fetch(`/api/goals/${encodeURIComponent(goal.id)}`, {
     method: "PUT",
@@ -278,8 +288,7 @@ function StatCard({ icon: Icon, eyebrow, value, detail, tone }: { icon: LucideIc
   );
 }
 
-function GoalCard({ goal, onSelect, selected, onToggleMilestone }: { goal: Goal; onSelect: () => void; selected: boolean; onToggleMilestone: (milestoneId: string) => void }) {
-  const { info } = useToastHelpers();
+function GoalCard({ goal, onSelect, selected, onToggleMilestone, onDelete }: { goal: Goal; onSelect: () => void; selected: boolean; onToggleMilestone: (milestoneId: string) => void; onDelete: () => void }) {
   const progress = progressOf(goal);
   const completed = goal.milestones.filter(milestone => milestone.completed).length;
   const next = goal.milestones.find(milestone => !milestone.completed);
@@ -297,7 +306,7 @@ function GoalCard({ goal, onSelect, selected, onToggleMilestone }: { goal: Goal;
       <div className="goal-card-top">
         <GoalIconBadge goal={goal} />
         <div className="goal-heading"><h3>{goal.name}</h3><p>{goal.description}</p></div>
-        <button className="icon-button subtle" aria-label={`More options for ${goal.name}`} onClick={event => { event.stopPropagation(); info("More goal actions are coming soon"); }}><MoreHorizontal size={18} /></button>
+        <button className="icon-button subtle" aria-label={`Delete ${goal.name}`} onClick={event => { event.stopPropagation(); onDelete(); }}><Trash2 size={17} /></button>
       </div>
       <div className="goal-numbers"><div><span>Saved so far</span><strong>{formatCurrency(goal.saved, goal.currency)}</strong></div><div className="goal-deadline"><span>Target date</span><strong>{formatDate(goal.date)}</strong></div></div>
       <div className="progress-line"><motion.div initial={{ width: 0 }} animate={{ width: `${progress}%` }} transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 70, damping: 16, delay: 0.2 }} style={{ background: colorHex[goal.color] }} /></div>
@@ -394,6 +403,7 @@ export function Dashboard() {
   const [goals, setGoals] = useState<Goal[]>(defaultGoals);
   const [databaseReady, setDatabaseReady] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [goalToDelete, setGoalToDelete] = useState<Goal | null>(null);
   const [selectedId, setSelectedId] = useState("home-deposit");
   const [filter, setFilter] = useState<"all" | "in-progress" | "completed">("all");
   const [search, setSearch] = useState("");
@@ -439,6 +449,26 @@ export function Dashboard() {
     }
   };
 
+  const deleteGoal = async () => {
+    if (!goalToDelete) return;
+    const deletedGoal = goalToDelete;
+    const remainingGoals = goals.filter(goal => goal.id !== deletedGoal.id);
+    setGoals(remainingGoals);
+    setGoalToDelete(null);
+    if (selectedId === deletedGoal.id) setSelectedId(remainingGoals[0]?.id ?? "");
+    try {
+      if (databaseReady) {
+        const response = await fetch(`/api/goals/${encodeURIComponent(deletedGoal.id)}`, { method: "DELETE" });
+        if (!response.ok) throw new Error("Database unavailable");
+      } else {
+        saveFallbackGoals(remainingGoals);
+      }
+      toast.success("Goal deleted", { description: `${deletedGoal.name} has been removed.` });
+    } catch {
+      toast.error("Could not delete goal", { description: "The goal was removed here, but the database could not be updated." });
+    }
+  };
+
   const toggleMilestone = async (goalId: string, milestoneId: string) => {
     const currentGoal = goals.find(goal => goal.id === goalId);
     if (!currentGoal) return;
@@ -480,11 +510,12 @@ export function Dashboard() {
           <section className="welcome-row"><div><span className="overline">Wednesday, December 9, 2026</span><h1>Good morning, Peter <span>✦</span></h1><p>Keep your eyes on what matters. Your future is taking shape.</p></div><button className="primary-button create-button" onClick={() => setShowCreate(true)}><Plus size={17} /> Create goal</button></section>
           <section className="stats-grid"><StatCard icon={WalletCards} eyebrow="Total saved" value={formatCurrency(totalSavedUsd, "USD", true)} detail="Across your goals" tone="orange" /><StatCard icon={Target} eyebrow="Active goals" value={String(activeCount).padStart(2, "0")} detail={`${goals.length - activeCount} completed so far`} tone="blue" /><StatCard icon={Flag} eyebrow="Next target" value={upcoming ? `${daysUntil(upcoming.date)} days` : "—"} detail={upcoming ? upcoming.name : "Create a goal"} tone="purple" /><StatCard icon={Trophy} eyebrow="Milestones" value={String(completedMilestones).padStart(2, "0")} detail="Little wins this season" tone="green" /></section>
           <section className="insight-grid"><div className="insight-card progress-insight"><div className="section-heading"><div><span className="overline">Your rhythm</span><h2>Progress, at a glance</h2></div><button className="icon-button subtle" onClick={() => toast("Your full history is coming soon")}><MoreHorizontal size={18} /></button></div><div className="progress-insight-body"><div className="big-ring"><CircularProgress value={Math.round(goals.reduce((sum, goal) => sum + progressOf(goal), 0) / Math.max(1, goals.length))} color="orange" size={150} /><span className="ring-caption">overall progress</span></div><div className="insight-copy"><div className="big-number">{formatCurrency(totalSavedUsd, "USD", true)}<span> saved in total</span></div><p>Your consistency is doing the heavy lifting. Keep this pace and you'll reach your next major target sooner than planned.</p><div className="insight-meta"><span><i className="dot orange" /> On track <b>{Math.max(1, goals.filter(goal => progressOf(goal) >= 60).length)}</b></span><span><i className="dot purple" /> In progress <b>{activeCount}</b></span></div></div></div></div><div className="insight-card trend-insight"><div className="section-heading"><div><span className="overline">Momentum</span><h2>Steady feels good</h2></div><span className="trend-badge"><TrendingUp size={14} /> +18.4%</span></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trendData} margin={{ top: 18, right: 0, left: -28, bottom: 0 }}><defs><linearGradient id="momentumFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#e78345" stopOpacity={0.3} /><stop offset="100%" stopColor="#e78345" stopOpacity={0} /></linearGradient></defs><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#92958e", fontSize: 11 }} /><YAxis hide domain={[0, 80]} /><Tooltip cursor={{ stroke: "#d6d9d3", strokeDasharray: "4 4" }} contentStyle={{ borderRadius: 12, border: "1px solid #e6e8e2", boxShadow: "0 8px 20px rgba(25,35,28,.08)", fontSize: 12 }} /><Area type="monotone" dataKey="amount" stroke="#e78345" strokeWidth={2.5} fill="url(#momentumFill)" dot={false} activeDot={{ r: 5, fill: "#e78345", stroke: "#fff", strokeWidth: 3 }} /></AreaChart></ResponsiveContainer></div><div className="chart-foot"><span>Aug 2026</span><strong>Apr 2027</strong></div></div></section>
-          <section className="goals-section" id="goals"><div className="section-heading goals-heading"><div><span className="overline">Your intentions</span><h2>Active goals <span>{goals.length}</span></h2></div><div className="goal-controls"><div className="segmented-control">{(["all", "in-progress", "completed"] as const).map(item => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item === "all" ? "All goals" : item === "in-progress" ? "In progress" : "Completed"}</button>)}</div><button className="secondary-button compact" onClick={() => setShowCreate(true)}><Plus size={15} /> New goal</button></div></div><div className="goals-layout"><div className="goal-list">{visibleGoals.length ? visibleGoals.map(goal => <GoalCard key={goal.id} goal={goal} selected={selectedId === goal.id} onSelect={() => setSelectedId(goal.id)} onToggleMilestone={milestoneId => toggleMilestone(goal.id, milestoneId)} />) : <div className="empty-state"><div className="empty-icon"><Search size={20} /></div><h3>No goals found</h3><p>Try a different search or create a new intention.</p><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={16} /> Create goal</button></div>}</div>{selectedGoal && <aside className="goal-detail"><div className="detail-header"><div><span className="overline">Selected goal</span><h3>{selectedGoal.name}</h3></div><GoalIconBadge goal={selectedGoal} large /></div><div className="detail-progress"><CircularProgress value={progressOf(selectedGoal)} color={selectedGoal.color} size={132} /><div><span className="detail-label">Target date</span><strong>{formatDate(selectedGoal.date)}</strong><small>{daysUntil(selectedGoal.date)} days to go</small></div></div><div className="detail-divider" /><div className="detail-section-title"><span>Milestones</span><small>{selectedGoal.milestones.filter(m => m.completed).length} of {selectedGoal.milestones.length} complete</small></div><div className="milestone-list">{selectedGoal.milestones.map((milestone, index) => <button className={`milestone-item ${milestone.completed ? "completed" : ""}`} key={milestone.id} onClick={() => toggleMilestone(selectedGoal.id, milestone.id)}><span className="milestone-dot">{milestone.completed ? <Check size={13} /> : String(index + 1).padStart(2, "0")}</span><span className="milestone-content"><strong>{milestone.name}</strong><small>{formatCurrency(milestone.target, selectedGoal.currency)} · {formatDate(milestone.date)}</small></span><ChevronDown size={15} /></button>)}</div><button className="detail-action" onClick={() => toast("Keep showing up", { description: "Editing saved amounts is on the way." })}><CircleDollarSign size={16} /> Update saved amount <ArrowUpRight size={15} /></button></aside>}</div></section>
+          <section className="goals-section" id="goals"><div className="section-heading goals-heading"><div><span className="overline">Your intentions</span><h2>Active goals <span>{goals.length}</span></h2></div><div className="goal-controls"><div className="segmented-control">{(["all", "in-progress", "completed"] as const).map(item => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item === "all" ? "All goals" : item === "in-progress" ? "In progress" : "Completed"}</button>)}</div><button className="secondary-button compact" onClick={() => setShowCreate(true)}><Plus size={15} /> New goal</button></div></div><div className="goals-layout"><div className="goal-list">{visibleGoals.length ? visibleGoals.map(goal => <GoalCard key={goal.id} goal={goal} selected={selectedId === goal.id} onSelect={() => setSelectedId(goal.id)} onToggleMilestone={milestoneId => toggleMilestone(goal.id, milestoneId)} onDelete={() => setGoalToDelete(goal)} />) : <div className="empty-state"><div className="empty-icon"><Search size={20} /></div><h3>No goals found</h3><p>Try a different search or create a new intention.</p><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={16} /> Create goal</button></div>}</div>{selectedGoal && <aside className="goal-detail"><div className="detail-header"><div><span className="overline">Selected goal</span><h3>{selectedGoal.name}</h3></div><GoalIconBadge goal={selectedGoal} large /></div><div className="detail-progress"><CircularProgress value={progressOf(selectedGoal)} color={selectedGoal.color} size={132} /><div><span className="detail-label">Target date</span><strong>{formatDate(selectedGoal.date)}</strong><small>{daysUntil(selectedGoal.date)} days to go</small></div></div><div className="detail-divider" /><div className="detail-section-title"><span>Milestones</span><small>{selectedGoal.milestones.filter(m => m.completed).length} of {selectedGoal.milestones.length} complete</small></div><div className="milestone-list">{selectedGoal.milestones.map((milestone, index) => <button className={`milestone-item ${milestone.completed ? "completed" : ""}`} key={milestone.id} onClick={() => toggleMilestone(selectedGoal.id, milestone.id)}><span className="milestone-dot">{milestone.completed ? <Check size={13} /> : String(index + 1).padStart(2, "0")}</span><span className="milestone-content"><strong>{milestone.name}</strong><small>{formatCurrency(milestone.target, selectedGoal.currency)} · {formatDate(milestone.date)}</small></span><ChevronDown size={15} /></button>)}</div><button className="detail-action" onClick={() => toast("Keep showing up", { description: "Editing saved amounts is on the way." })}><CircleDollarSign size={16} /> Update saved amount <ArrowUpRight size={15} /></button></aside>}</div></section>
           <footer className="app-footer"><span><span className="footer-mark">✦</span> Built for small, meaningful progress.</span><span>Private by default · Saved on this device</span></footer>
         </div>
       </main>
       {showCreate && <CreateGoalModal onClose={() => setShowCreate(false)} onCreate={createGoal} />}
+      {goalToDelete && <ConfirmDialog isOpen onClose={() => setGoalToDelete(null)} title={`Delete ${goalToDelete.name}?`} description="This will permanently remove the goal and its milestones." confirmText="Delete goal" variant="destructive" onConfirm={() => void deleteGoal()} />}
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} theme={theme} onToggleTheme={toggleTheme} databaseReady={databaseReady} />}
     </div>
   );
