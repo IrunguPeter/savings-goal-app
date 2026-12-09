@@ -240,7 +240,7 @@ export function GoalCard({
                 initial="initial"
                 whileHover="hover"
                 whileTap="tap"
-                className="btn-secondary flex-1"
+                className="btn btn-secondary flex-1"
                 onClick={() => setShowContribute(true)}
               >
                 <Plus className="w-4 h-4" />
