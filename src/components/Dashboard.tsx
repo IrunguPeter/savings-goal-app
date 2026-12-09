@@ -5,7 +5,6 @@ import {
   ChevronDown,
   CircleDollarSign,
   Compass,
-  Ellipsis,
   Flag,
   Gem,
   Goal as GoalIcon,
@@ -350,6 +349,36 @@ function CreateGoalModal({ onClose, onCreate }: { onClose: () => void; onCreate:
   );
 }
 
+function SettingsPanel({ onClose, theme, onToggleTheme, databaseReady }: { onClose: () => void; theme: "light" | "dark"; onToggleTheme: () => void; databaseReady: boolean }) {
+  const [reducedMotion, setReducedMotion] = useState(() => localStorage.getItem("goalflow-reduced-motion") === "true");
+  const toggleReducedMotion = () => {
+    setReducedMotion(current => {
+      const next = !current;
+      localStorage.setItem("goalflow-reduced-motion", String(next));
+      return next;
+    });
+  };
+
+  return (
+    <AnimatePresence>
+      <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
+        <motion.div className="goal-modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" initial={{ opacity: 0, y: 20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12 }} transition={{ type: "spring", stiffness: 260, damping: 25 }} onMouseDown={event => event.stopPropagation()}>
+          <div className="modal-header"><div><span className="overline">Workspace preferences</span><h2 id="settings-title">Settings</h2><p>Shape the space around the way you work.</p></div><button className="icon-button" onClick={onClose} aria-label="Close settings"><X size={19} /></button></div>
+          <div className="modal-body settings-body">
+            <div className="settings-section-label">Appearance</div>
+            <div className="settings-row"><div className="settings-row-copy"><strong>Theme</strong><small>{theme === "dark" ? "OLED dark mode" : "Light mode"} · Manual preference</small></div><button className="settings-control" onClick={onToggleTheme} aria-label="Toggle theme">{theme === "dark" ? <Moon size={15} /> : <Sun size={15} />}<span>{theme === "dark" ? "Dark" : "Light"}</span></button></div>
+            <div className="settings-row"><div className="settings-row-copy"><strong>Reduced motion</strong><small>Use calmer transitions and animations</small></div><button className={`settings-switch ${reducedMotion ? "on" : ""}`} onClick={toggleReducedMotion} aria-pressed={reducedMotion} aria-label="Toggle reduced motion"><span /></button></div>
+            <div className="settings-section-label">Data</div>
+            <div className="settings-row"><div className="settings-row-copy"><strong>Goal storage</strong><small>{databaseReady ? "Connected to the persistent PostgreSQL database" : "Using local fallback until the Docker API is available"}</small></div><span className={`status-pill ${databaseReady ? "ready" : "offline"}`}><i />{databaseReady ? "Connected" : "Offline"}</span></div>
+            <div className="settings-note"><Sparkles size={15} /><span>Your goals are private to this workspace. Theme and reduced-motion preferences stay on this device.</span></div>
+          </div>
+          <div className="modal-actions"><span className="settings-saved"><Check size={14} /> Preferences save automatically</span><button className="primary-button" type="button" onClick={onClose}>Done</button></div>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
 export function Dashboard() {
   const { resolvedTheme, setTheme } = useTheme("system");
   const theme = resolvedTheme;
@@ -369,6 +398,7 @@ export function Dashboard() {
   const [filter, setFilter] = useState<"all" | "in-progress" | "completed">("all");
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -440,8 +470,8 @@ export function Dashboard() {
         <div className="brand"><div className="brand-mark"><span /></div><span>goal<span>flow</span></span></div>
         <button className="mobile-close icon-button" onClick={() => setMobileMenu(false)} aria-label="Close navigation"><X size={19} /></button>
         <div className="workspace-switch"><div className="workspace-avatar">PI</div><div><strong>Peter's space</strong><small>{databaseReady ? "PostgreSQL workspace" : "Local fallback"}</small></div><ChevronDown size={15} /></div>
-        <nav className="main-nav"><span className="nav-label">Workspace</span><button className="active"><LayoutDashboard size={18} /> Overview</button><button onClick={() => document.getElementById("goals")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" })}><Grid2X2 size={18} /> My goals <em>{goals.length}</em></button><button onClick={() => toast("Insights will grow with your goals", { description: "Charts are ready for your future progress story." })}><TrendingUp size={18} /> Insights</button><span className="nav-label second">Personal</span><button onClick={() => toast("Your preferences are saved locally") }><Settings2 size={18} /> Settings</button></nav>
-        <div className="sidebar-bottom"><div className="tip-card"><div className="tip-icon"><Lightbulb size={16} /></div><strong>One kind step</strong><p>You don't need a perfect plan. Just a next one.</p><button onClick={() => setShowCreate(true)}>Add a goal <ArrowUpRight size={14} /></button></div><div className="profile-row"><div className="profile-avatar">PI</div><div><strong>Peter Irungu</strong><small>Free plan</small></div><Ellipsis size={17} /></div></div>
+        <nav className="main-nav"><span className="nav-label">Workspace</span><button className="active"><LayoutDashboard size={18} /> Overview</button><button onClick={() => document.getElementById("goals")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" })}><Grid2X2 size={18} /> My goals <em>{goals.length}</em></button><button onClick={() => toast("Insights will grow with your goals", { description: "Charts are ready for your future progress story." })}><TrendingUp size={18} /> Insights</button><span className="nav-label second">Personal</span><button onClick={() => { setShowSettings(true); setMobileMenu(false); }}><Settings2 size={18} /> Settings</button></nav>
+        <div className="sidebar-bottom"><div className="tip-card"><div className="tip-icon"><Lightbulb size={16} /></div><strong>One kind step</strong><p>You don't need a perfect plan. Just a next one.</p><button onClick={() => setShowCreate(true)}>Add a goal <ArrowUpRight size={14} /></button></div></div>
       </aside>
       {mobileMenu && <div className="mobile-overlay" onClick={() => setMobileMenu(false)} />}
       <main className="main-content">
@@ -455,6 +485,7 @@ export function Dashboard() {
         </div>
       </main>
       {showCreate && <CreateGoalModal onClose={() => setShowCreate(false)} onCreate={createGoal} />}
+      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} theme={theme} onToggleTheme={toggleTheme} databaseReady={databaseReady} />}
     </div>
   );
 }
