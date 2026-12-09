@@ -21,10 +21,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      PORT: 3000
+      PORT: 9090
       DATABASE_URL: postgresql://goalflow:${POSTGRES_PASSWORD:-goalflow_change_me}@db:5432/goalflow
     ports:
-      - "3000:3000"
+      - "9090:9090"
 
 volumes:
   goalflow_pgdata:

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const { Pool } = pg;
 const app = express();
-const port = Number(process.env.PORT || 3000);
+const port = Number(process.env.PORT || 9090);
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || "postgresql://goalflow:goalflow@localhost:5432/goalflow",
 });

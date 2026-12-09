@@ -10,7 +10,7 @@ The app now stores goals in PostgreSQL through the Express API instead of relyin
 docker compose up --build
 ```
 
-Open `http://localhost:3000`. PostgreSQL data is stored in the named `goalflow_pgdata` volume and survives app rebuilds and container restarts. To intentionally delete the database volume, run `docker compose down -v`.
+Open `http://localhost:9090`. PostgreSQL data is stored in the named `goalflow_pgdata` volume and survives app rebuilds and container restarts. To intentionally delete the database volume, run `docker compose down -v`.
 
 Change the sample database password before exposing the stack publicly. See [DOCKER.md](./DOCKER.md) for the deployment notes and environment variables.
 
