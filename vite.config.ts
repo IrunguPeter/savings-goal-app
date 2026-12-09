@@ -36,6 +36,7 @@ export default defineConfig({
   },
   server: {
     port: 9090,
+    allowedHosts: ['.manus.computer'],
     open: true,
   },
 })
